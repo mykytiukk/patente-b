@@ -4,13 +4,18 @@
   const STORAGE_KEY = 'patente_b_state_v1';
   const SYNC_CFG_KEY = 'patente_b_sync_cfg_v1';
   const THEME_KEY = 'patente_b_theme';
+  const HIGHLIGHT_GENERAL_KEY = 'patente_b_highlight_general';
   const GIST_FILENAME = 'patente-b-data.json';
 
-  // App data loaded from data/questions.json
+  // App data loaded from data/questions.json and data/dictionary.json
   let chapters = [];
   let questions = []; // [id, chapterNum, imgId, answer(1|0), text]
   let questionById = new Map();
   let chapterMap = new Map();
+  let generalCategories = [];
+  let generalTerms = [];
+  let generalMap = new Map(); // normalizedKey -> { term, translation, note, cat }
+  let generalCatMap = new Map(); // catId -> title
 
   // Persistent user state
   let state = {
@@ -32,8 +37,12 @@
   let timerInterval = null;
   let syncDebounceTimer = null;
   let activePopoverKey = null;
+  let activePopoverSource = 'personal';
   let pendingSelectionText = '';
   let editingOldKey = null;
+  let dictTab = 'personal'; // 'personal' | 'general'
+  let dictCategory = 'all';
+  let highlightGeneral = false;
 
   // DOM helpers
   const $ = (id) => document.getElementById(id);
@@ -61,6 +70,10 @@
         syncCfg.token = parsed.token || '';
         syncCfg.gistId = parsed.gistId || '';
       }
+    } catch (_) {}
+
+    try {
+      highlightGeneral = localStorage.getItem(HIGHLIGHT_GENERAL_KEY) === '1';
     } catch (_) {}
   }
 
@@ -124,11 +137,17 @@
 
   // Render Italian question text with bold `"` at the end of saved words/phrases (NO underline)
   function renderTextWithDictionary(text) {
-    const keys = Object.keys(state.dictionary);
+    const personalKeys = Object.keys(state.dictionary);
+    const useGeneral = highlightGeneral && generalMap.size > 0;
+    const keySet = new Set(personalKeys);
+    if (useGeneral) {
+      for (const k of generalMap.keys()) keySet.add(k);
+    }
+    const keys = Array.from(keySet);
     if (!keys.length) return escapeHtml(text);
 
     // Match longest phrases first
-    const sorted = keys.slice().sort((a, b) => b.length - a.length);
+    const sorted = keys.sort((a, b) => b.length - a.length);
     const pattern = sorted.map((k) => escapeRegex(k).replace(/\s+/g, '\\s+')).join('|');
 
     let regex;
@@ -149,7 +168,11 @@
         result += escapeHtml(text.slice(lastIndex, idx));
       }
       const key = normalizeKey(matchedStr);
-      result += `<span class="dict-term" data-key="${escapeHtml(key)}">${escapeHtml(matchedStr)}<strong class="dict-mark" aria-label="Показати переклад">"</strong></span>`;
+      const isPersonal = Boolean(state.dictionary[key]);
+      const cls = isPersonal ? 'dict-term' : 'dict-term general';
+      const markCls = isPersonal ? 'dict-mark' : 'dict-mark general';
+      const src = isPersonal ? 'personal' : 'general';
+      result += `<span class="${cls}" data-key="${escapeHtml(key)}" data-src="${src}">${escapeHtml(matchedStr)}<strong class="${markCls}" aria-label="Показати переклад">"</strong></span>`;
       lastIndex = idx + matchedStr.length;
     }
     if (lastIndex < text.length) {
@@ -207,9 +230,12 @@
 
   function updateBadges() {
     const dictCount = Object.keys(state.dictionary).length;
+    const genCount = generalTerms.length;
     $('navDictCount').textContent = dictCount;
     $('statDict').textContent = dictCount;
     $('homeMistakesCount').textContent = `${state.mistakes.length} помилок`;
+    if ($('tabPersonalCount')) $('tabPersonalCount').textContent = dictCount;
+    if ($('tabGeneralCount')) $('tabGeneralCount').textContent = genCount;
   }
 
   // ---------- Home View ----------
@@ -655,13 +681,32 @@
     $('selectionBtn').classList.add('hidden');
   }
 
-  function openPopoverForTerm(key, targetEl) {
-    const entry = state.dictionary[key];
+  function openPopoverForTerm(key, targetEl, preferredSrc = null) {
+    const personalEntry = state.dictionary[key];
+    const generalEntry = generalMap.get(key);
+    const usePersonal = preferredSrc === 'general' ? false : Boolean(personalEntry);
+    const entry = usePersonal ? personalEntry : generalEntry;
     if (!entry) return;
 
     activePopoverKey = key;
+    activePopoverSource = usePersonal ? 'personal' : 'general';
     $('popTerm').textContent = entry.term;
     $('popTranslation').textContent = entry.translation;
+
+    const srcBadge = $('popSource');
+    if (usePersonal) {
+      srcBadge.textContent = 'Персональний';
+      srcBadge.className = 'dict-source-badge';
+      $('popPersonalActions').classList.remove('hidden');
+      $('popGeneralActions').classList.add('hidden');
+    } else {
+      const catTitle = generalCatMap.get(entry.cat) || 'Загальний';
+      srcBadge.textContent = catTitle;
+      srcBadge.className = 'dict-source-badge general';
+      $('popPersonalActions').classList.add('hidden');
+      $('popGeneralActions').classList.remove('hidden');
+    }
+
     const noteEl = $('popNote');
     if (entry.note) {
       noteEl.textContent = entry.note;
@@ -685,6 +730,25 @@
 
     pop.style.left = `${left}px`;
     pop.style.top = `${top}px`;
+  }
+
+  function promoteGeneralTerm(key) {
+    const entry = generalMap.get(key);
+    if (!entry) return;
+    if (state.dictionary[key]) {
+      showToast(`Вже у персональному: ${entry.term}`);
+      return;
+    }
+    state.dictionary[key] = {
+      term: entry.term,
+      translation: entry.translation,
+      note: entry.note || '',
+      updatedAt: Date.now()
+    };
+    saveLocalState(true);
+    closePopover();
+    refreshVisibleQuestionTexts();
+    showToast(`Додано в персональний: ${entry.term}`);
   }
 
   function closePopover() {
@@ -755,9 +819,105 @@
   }
 
   // ---------- Dictionary View ----------
+  function renderDictCategories() {
+    const wrap = $('dictCategories');
+    if (dictTab !== 'general' || !generalCategories.length) {
+      wrap.classList.add('hidden');
+      return;
+    }
+    wrap.classList.remove('hidden');
+    const frag = document.createDocumentFragment();
+
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = `cat-chip${dictCategory === 'all' ? ' active' : ''}`;
+    allBtn.dataset.cat = 'all';
+    allBtn.textContent = `Усі (${generalTerms.length})`;
+    frag.appendChild(allBtn);
+
+    for (const cat of generalCategories) {
+      const count = generalTerms.filter((t) => t.cat === cat.id).length;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `cat-chip${dictCategory === cat.id ? ' active' : ''}`;
+      btn.dataset.cat = cat.id;
+      btn.textContent = `${cat.title} (${count})`;
+      frag.appendChild(btn);
+    }
+
+    wrap.innerHTML = '';
+    wrap.appendChild(frag);
+  }
+
   function renderDictionaryList() {
+    document.querySelectorAll('.dict-tab').forEach((btn) => {
+      const active = btn.dataset.dictTab === dictTab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+
+    const isGeneral = dictTab === 'general';
+    $('wrapHighlightGeneral').classList.toggle('hidden', !isGeneral);
+    $('chkHighlightGeneral').checked = highlightGeneral;
+    $('dictSubtitle').innerHTML = isGeneral
+      ? 'Обов’язкові базові терміни для розуміння <em>quiz ministeriali</em>. Можеш додати будь-який у свій персональний словник.'
+      : 'Персональні слова, які ти виділив або додав сам. Вони позначаються жирним <strong>"</strong> у кожному питанні.';
+
+    renderDictCategories();
+
     const query = $('dictSearch').value.trim().toLowerCase();
     const list = $('dictList');
+
+    if (isGeneral) {
+      const entries = generalTerms.filter((item) => {
+        if (dictCategory !== 'all' && item.cat !== dictCategory) return false;
+        if (!query) return true;
+        return (
+          item.term.toLowerCase().includes(query) ||
+          item.translation.toLowerCase().includes(query) ||
+          (item.note && item.note.toLowerCase().includes(query))
+        );
+      });
+
+      if (!entries.length) {
+        list.innerHTML = `<div class="card center-box"><p class="muted">${
+          query ? 'Нічого не знайдено.' : 'Загальний словник порожній.'
+        }</p></div>`;
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      for (const entry of entries) {
+        const key = normalizeKey(entry.term);
+        const inPersonal = Boolean(state.dictionary[key]);
+        const catTitle = generalCatMap.get(entry.cat) || '';
+        const row = document.createElement('div');
+        row.className = 'dict-item';
+        row.innerHTML = `
+          <div class="dict-item-main">
+            <div class="dict-item-meta">
+              <div class="dict-item-it" lang="it">${escapeHtml(entry.term)}</div>
+              ${catTitle ? `<span class="dict-item-cat">${escapeHtml(catTitle)}</span>` : ''}
+            </div>
+            <div class="dict-item-uk">${escapeHtml(entry.translation)}</div>
+            ${entry.note ? `<div class="dict-item-note">${escapeHtml(entry.note)}</div>` : ''}
+          </div>
+          <div class="dict-item-actions">
+            ${
+              inPersonal
+                ? `<button class="btn added small" data-edit="${escapeHtml(key)}" type="button" title="Редагувати у персональному">✓ У моєму</button>`
+                : `<button class="btn ghost small" data-promote="${escapeHtml(key)}" type="button">+ У мій</button>`
+            }
+          </div>
+        `;
+        frag.appendChild(row);
+      }
+
+      list.innerHTML = '';
+      list.appendChild(frag);
+      return;
+    }
+
     const entries = Object.entries(state.dictionary)
       .filter(([key, val]) => {
         if (!query) return true;
@@ -771,7 +931,9 @@
 
     if (!entries.length) {
       list.innerHTML = `<div class="card center-box"><p class="muted">${
-        query ? 'Нічого не знайдено.' : 'Словник порожній. Виділи будь-яке слово у питанні, щоб додати переклад.'
+        query
+          ? 'Нічого не знайдено.'
+          : 'Персональний словник порожній. Виділи будь-яке слово у питанні або додай його із вкладки «Загальний».'
       }</p></div>`;
       return;
     }
@@ -1032,7 +1194,7 @@
         const sel = window.getSelection();
         if (sel && !sel.isCollapsed) return;
         e.stopPropagation();
-        openPopoverForTerm(termEl.dataset.key, termEl);
+        openPopoverForTerm(termEl.dataset.key, termEl, termEl.dataset.src || null);
         return;
       }
 
@@ -1054,7 +1216,10 @@
       if (activePopoverKey) openWordModal('', activePopoverKey);
     });
     $('btnDeleteTerm').addEventListener('click', () => {
-      if (activePopoverKey) deleteTerm(activePopoverKey);
+      if (activePopoverKey && activePopoverSource === 'personal') deleteTerm(activePopoverKey);
+    });
+    $('btnPromoteTerm').addEventListener('click', () => {
+      if (activePopoverKey) promoteGeneralTerm(activePopoverKey);
     });
 
     // Word modal
@@ -1066,9 +1231,30 @@
     });
     $('wordForm').addEventListener('submit', saveWordFromForm);
 
-    // Dictionary list actions
+    // Dictionary tabs, filters & list actions
+    document.querySelectorAll('.dict-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        dictTab = btn.dataset.dictTab;
+        renderDictionaryList();
+      });
+    });
+    $('dictCategories').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-cat]');
+      if (!chip) return;
+      dictCategory = chip.dataset.cat;
+      renderDictionaryList();
+    });
+    $('chkHighlightGeneral').addEventListener('change', (e) => {
+      highlightGeneral = e.target.checked;
+      try {
+        localStorage.setItem(HIGHLIGHT_GENERAL_KEY, highlightGeneral ? '1' : '0');
+      } catch (_) {}
+      refreshVisibleQuestionTexts();
+    });
     $('dictSearch').addEventListener('input', renderDictionaryList);
     $('dictList').addEventListener('click', (e) => {
+      const promoteBtn = e.target.closest('[data-promote]');
+      if (promoteBtn) return promoteGeneralTerm(promoteBtn.dataset.promote);
       const editBtn = e.target.closest('[data-edit]');
       if (editBtn) return openWordModal('', editBtn.dataset.edit);
       const delBtn = e.target.closest('[data-del]');
@@ -1127,14 +1313,29 @@
     bindEvents();
 
     try {
-      const res = await fetch('data/questions.json');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
+      const [resQ, resD] = await Promise.all([
+        fetch('data/questions.json'),
+        fetch('data/dictionary.json').catch(() => null)
+      ]);
+      if (!resQ.ok) throw new Error(`HTTP ${resQ.status}`);
+      const data = await resQ.json();
       chapters = data.chapters || [];
       questions = data.q || [];
 
       chapters.forEach((c) => chapterMap.set(c.n, c));
       questions.forEach((q) => questionById.set(q[0], q));
+
+      if (resD && resD.ok) {
+        try {
+          const dictData = await resD.json();
+          generalCategories = dictData.categories || [];
+          generalTerms = dictData.terms || [];
+          generalCategories.forEach((c) => generalCatMap.set(c.id, c.title));
+          generalTerms.forEach((t) => {
+            if (t && t.term) generalMap.set(normalizeKey(t.term), t);
+          });
+        } catch (_) {}
+      }
 
       showView('home');
 

@@ -182,15 +182,30 @@
     <section id="viewDictionary" class="view hidden">
       <div class="section-header">
         <div>
-          <h2>Мій словник</h2>
-          <p class="muted small">Усі збережені слова автоматично отримують жирний <strong>"</strong> в кінці у кожному питанні.</p>
+          <h2>Словник</h2>
+          <p class="muted small" id="dictSubtitle">Персональні слова позначаються жирним <strong>"</strong> в кінці у кожному питанні.</p>
         </div>
         <button class="btn primary small" id="btnAddWordManual" type="button">+ Додати слово</button>
       </div>
 
-      <div class="search-row">
-        <input type="search" id="dictSearch" class="input" placeholder="Пошук італійського слова або перекладу..." />
+      <div class="dict-tabs" role="tablist" aria-label="Розділи словника">
+        <button class="dict-tab active" data-dict-tab="personal" type="button" role="tab" aria-selected="true">
+          Персональний <span class="pill" id="tabPersonalCount">0</span>
+        </button>
+        <button class="dict-tab" data-dict-tab="general" type="button" role="tab" aria-selected="false">
+          Загальний <span class="pill" id="tabGeneralCount">0</span>
+        </button>
       </div>
+
+      <div class="dict-toolbar">
+        <input type="search" id="dictSearch" class="input" placeholder="Пошук італійського слова або перекладу..." />
+        <label class="toggle-inline dict-highlight-toggle hidden" id="wrapHighlightGeneral">
+          <input type="checkbox" id="chkHighlightGeneral" />
+          <span>Підсвічувати у питаннях</span>
+        </label>
+      </div>
+
+      <div id="dictCategories" class="cat-chips hidden"></div>
 
       <div id="dictList" class="dict-list"></div>
     </section>
@@ -258,14 +273,20 @@
   <!-- Popover for viewing saved translation -->
   <div id="termPopover" class="popover hidden" role="dialog" aria-modal="false">
     <div class="popover-header">
-      <strong id="popTerm" lang="it"></strong>
+      <div class="popover-title-wrap">
+        <strong id="popTerm" lang="it"></strong>
+        <span id="popSource" class="dict-source-badge"></span>
+      </div>
       <button class="popover-close" id="btnClosePopover" type="button" aria-label="Закрити">✕</button>
     </div>
     <div class="popover-translation" id="popTranslation"></div>
     <div class="popover-note hidden" id="popNote"></div>
-    <div class="popover-actions">
+    <div class="popover-actions" id="popPersonalActions">
       <button class="link-btn" id="btnEditTerm" type="button">Редагувати</button>
       <button class="link-btn danger" id="btnDeleteTerm" type="button">Видалити</button>
+    </div>
+    <div class="popover-actions hidden" id="popGeneralActions">
+      <button class="link-btn primary-link" id="btnPromoteTerm" type="button">+ Додати в персональний</button>
     </div>
   </div>
 
