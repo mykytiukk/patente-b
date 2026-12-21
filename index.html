@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Patente B — Квізи та Словник</title>
+  <meta name="description" content="Підготовка до теоретичного іспиту на водійські права в Італії (Patente B) з власним контекстним словником." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button class="brand" id="btnHomeLogo" type="button" title="На головну">
+        <span class="brand-badge">B</span>
+        <span class="brand-title">Patente B</span>
+      </button>
+
+      <nav class="nav" aria-label="Основна навігація">
+        <button class="nav-btn active" data-view="home" type="button">Теми</button>
+        <button class="nav-btn" data-view="dictionary" type="button">
+          Словник <span class="pill" id="navDictCount">0</span>
+        </button>
+        <button class="nav-btn" data-view="settings" type="button" title="Синхронізація та налаштування">
+          <span class="sync-dot" id="syncDot" title="Статус синхронізації"></span>
+          Налаштування
+        </button>
+      </nav>
+
+      <button class="icon-btn" id="btnTheme" type="button" aria-label="Змінити тему" title="Змінити тему">
+        <span id="themeIcon">🌙</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Loading state -->
+    <section id="viewLoading" class="card center-box">
+      <div class="spinner"></div>
+      <p class="muted">Завантаження бази питань (7 165)...</p>
+    </section>
+
+    <!-- HOME VIEW -->
+    <section id="viewHome" class="view hidden">
+      <div class="hero-actions">
+        <button class="action-card primary" id="btnStartExam" type="button">
+          <div class="action-top">
+            <span class="action-tag">Офіційний формат</span>
+            <span class="action-meta">30 питань · 20 хв</span>
+          </div>
+          <h2>Симуляція іспиту</h2>
+          <p>До 3 помилок для здачі. Питання підбираються з різних тем, як на реальному іспиті.</p>
+        </button>
+
+        <button class="action-card" id="btnStartQuick" type="button">
+          <div class="action-top">
+            <span class="action-tag">Тренування</span>
+            <span class="action-meta">20 випадкових</span>
+          </div>
+          <h2>Швидкий квіз</h2>
+          <p>Випадкові питання з усієї бази з миттєвою перевіркою відповіді.</p>
+        </button>
+
+        <button class="action-card" id="btnStartMistakes" type="button">
+          <div class="action-top">
+            <span class="action-tag warn">Повторення</span>
+            <span class="action-meta" id="homeMistakesCount">0 помилок</span>
+          </div>
+          <h2>Робота над помилками</h2>
+          <p>Питання, де ти помилився. Правильна відповідь прибирає питання зі списку.</p>
+        </button>
+      </div>
+
+      <div class="stats-strip">
+        <div class="stat-item">
+          <span class="stat-value" id="statAnswered">0</span>
+          <span class="stat-label">Пройдено питань</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-value" id="statAccuracy">—</span>
+          <span class="stat-label">Точність</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-value" id="statDict">0</span>
+          <span class="stat-label">Слів у словнику</span>
+        </div>
+        <div class="stat-item">
+          <span class="stat-value" id="statExams">0</span>
+          <span class="stat-label">Здано іспитів</span>
+        </div>
+      </div>
+
+      <div class="section-header">
+        <div>
+          <h3>Теми (25 розділів)</h3>
+          <p class="muted small">Виділи будь-яке слово в питанні, щоб додати переклад. Збережені слова позначаються жирним <strong>"</strong> в кінці.</p>
+        </div>
+        <label class="toggle-inline">
+          <input type="checkbox" id="chkShuffleChapter" checked />
+          <span>Перемішувати питання</span>
+        </label>
+      </div>
+
+      <div id="chaptersGrid" class="chapters-grid"></div>
+    </section>
+
+    <!-- QUIZ VIEW -->
+    <section id="viewQuiz" class="view hidden">
+      <div class="quiz-header">
+        <button class="btn ghost small" id="btnExitQuiz" type="button">← Вийти</button>
+        <div class="quiz-title-wrap">
+          <div class="quiz-mode-title" id="quizModeTitle">Тренування</div>
+          <div class="quiz-progress-text" id="quizProgressText">1 / 30</div>
+        </div>
+        <div class="quiz-timer hidden" id="quizTimer">20:00</div>
+      </div>
+
+      <div class="progress-bar">
+        <div class="progress-fill" id="quizProgressFill"></div>
+      </div>
+
+      <article class="card quiz-card">
+        <div class="quiz-meta-row">
+          <span class="chapter-pill" id="quizChapterName"></span>
+          <span class="muted tiny" id="quizQuestionId"></span>
+        </div>
+
+        <div class="quiz-image-wrap hidden" id="quizImageWrap">
+          <img id="quizImage" alt="Дорожній знак" loading="lazy" />
+        </div>
+
+        <div class="quiz-question" id="quizQuestionText" lang="it"></div>
+
+        <p class="hint-line">Виділи незнайоме слово або фразу, щоб додати переклад</p>
+
+        <div class="answer-buttons">
+          <button class="ans-btn vero" id="btnVero" type="button">
+            <span>VERO</span>
+            <kbd>V</kbd>
+          </button>
+          <button class="ans-btn falso" id="btnFalso" type="button">
+            <span>FALSO</span>
+            <kbd>F</kbd>
+          </button>
+        </div>
+
+        <div class="feedback-banner hidden" id="quizFeedback"></div>
+      </article>
+
+      <div class="quiz-footer">
+        <button class="btn ghost" id="btnPrevQ" type="button">← Назад</button>
+        <button class="btn primary hidden" id="btnFinishExam" type="button">Завершити іспит</button>
+        <button class="btn primary" id="btnNextQ" type="button">Далі →</button>
+      </div>
+
+      <!-- Exam question grid -->
+      <div class="exam-grid hidden" id="examGrid"></div>
+    </section>
+
+    <!-- RESULTS VIEW -->
+    <section id="viewResults" class="view hidden">
+      <div class="card results-hero" id="resultsHero">
+        <div class="results-badge" id="resultsBadge">PROMOSSO</div>
+        <h2 id="resultsTitle">Іспит здано!</h2>
+        <p class="muted" id="resultsSubtitle"></p>
+        <div class="results-actions">
+          <button class="btn primary" id="btnRetryMode" type="button">Спробувати ще раз</button>
+          <button class="btn ghost" id="btnResultsHome" type="button">На головну</button>
+        </div>
+      </div>
+
+      <div class="section-header">
+        <h3>Розбір відповідей</h3>
+        <label class="toggle-inline">
+          <input type="checkbox" id="chkOnlyErrors" checked />
+          <span>Тільки помилки</span>
+        </label>
+      </div>
+      <div id="resultsList" class="results-list"></div>
+    </section>
+
+    <!-- DICTIONARY VIEW -->
+    <section id="viewDictionary" class="view hidden">
+      <div class="section-header">
+        <div>
+          <h2>Мій словник</h2>
+          <p class="muted small">Усі збережені слова автоматично отримують жирний <strong>"</strong> в кінці у кожному питанні.</p>
+        </div>
+        <button class="btn primary small" id="btnAddWordManual" type="button">+ Додати слово</button>
+      </div>
+
+      <div class="search-row">
+        <input type="search" id="dictSearch" class="input" placeholder="Пошук італійського слова або перекладу..." />
+      </div>
+
+      <div id="dictList" class="dict-list"></div>
+    </section>
+
+    <!-- SETTINGS / SYNC VIEW -->
+    <section id="viewSettings" class="view hidden">
+      <h2>Синхронізація та налаштування</h2>
+
+      <div class="card settings-card">
+        <h3>Синхронізація між пристроями (GitHub Gist)</h3>
+        <p class="muted small">
+          Оскільки сайт працює на GitHub Pages без сервера, синхронізація між ПК і телефоном відбувається через твій приватний GitHub Gist. Токен зберігається лише локально у твоєму браузері.
+        </p>
+
+        <details class="help-details">
+          <summary>Як налаштувати за 30 секунд</summary>
+          <ol class="help-list">
+            <li>Відкрий <a href="https://github.com/settings/tokens/new" target="_blank" rel="noopener">GitHub → New personal access token (classic)</a>.</li>
+            <li>Вкажи назву (наприклад, <code>PatenteB</code>), постав термін <strong>No expiration</strong> і відміть лише одну галочку: <strong>gist</strong>.</li>
+            <li>Натисни <em>Generate token</em>, скопіюй токен і встав нижче.</li>
+            <li>На другому пристрої встав той самий токен і <strong>Gist ID</strong> (він створиться автоматично на першому пристрої).</li>
+          </ol>
+        </details>
+
+        <div class="form-group">
+          <label for="inpGistToken">GitHub Token (право <code>gist</code>)</label>
+          <input type="password" id="inpGistToken" class="input" placeholder="ghp_..." autocomplete="off" />
+        </div>
+
+        <div class="form-group">
+          <label for="inpGistId">Gist ID <span class="muted tiny">(залиш порожнім на першому пристрої — створиться автоматично)</span></label>
+          <input type="text" id="inpGistId" class="input" placeholder="Автоматично після першої синхронізації" autocomplete="off" />
+        </div>
+
+        <div class="settings-actions">
+          <button class="btn primary" id="btnSaveSync" type="button">Зберегти і синхронізувати</button>
+          <button class="btn ghost" id="btnSyncNow" type="button">Синхронізувати зараз</button>
+        </div>
+        <p class="sync-status-text" id="syncStatusText"></p>
+      </div>
+
+      <div class="card settings-card">
+        <h3>Резервна копія (JSON)</h3>
+        <p class="muted small">Можеш у будь-який момент зберегти словник, помилки та прогрес у файл або завантажити його назад.</p>
+        <div class="settings-actions">
+          <button class="btn ghost" id="btnExportData" type="button">Експортувати JSON</button>
+          <button class="btn ghost" id="btnImportData" type="button">Імпортувати JSON</button>
+          <input type="file" id="inpImportFile" accept="application/json" class="hidden" />
+        </div>
+      </div>
+
+      <div class="card settings-card danger-zone">
+        <h3>Скидання даних</h3>
+        <p class="muted small">Скидання прогресу не видаляє твій словник.</p>
+        <div class="settings-actions">
+          <button class="btn danger-outline" id="btnResetProgress" type="button">Скинути прогрес і помилки</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Floating button on text selection -->
+  <button id="selectionBtn" class="selection-btn hidden" type="button">+ Переклад</button>
+
+  <!-- Popover for viewing saved translation -->
+  <div id="termPopover" class="popover hidden" role="dialog" aria-modal="false">
+    <div class="popover-header">
+      <strong id="popTerm" lang="it"></strong>
+      <button class="popover-close" id="btnClosePopover" type="button" aria-label="Закрити">✕</button>
+    </div>
+    <div class="popover-translation" id="popTranslation"></div>
+    <div class="popover-note hidden" id="popNote"></div>
+    <div class="popover-actions">
+      <button class="link-btn" id="btnEditTerm" type="button">Редагувати</button>
+      <button class="link-btn danger" id="btnDeleteTerm" type="button">Видалити</button>
+    </div>
+  </div>
+
+  <!-- Modal for adding/editing translation -->
+  <div id="wordModalBackdrop" class="modal-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="wordModalTitle">
+      <div class="modal-header">
+        <h3 id="wordModalTitle">Додати переклад</h3>
+        <button class="popover-close" id="btnCloseModal" type="button" aria-label="Закрити">✕</button>
+      </div>
+      <form id="wordForm">
+        <div class="form-group">
+          <label for="inpWordIt">Слово або словосполучення (італійською)</label>
+          <input type="text" id="inpWordIt" class="input" required autocomplete="off" lang="it" />
+        </div>
+        <div class="form-group">
+          <label for="inpWordUk">Переклад українською</label>
+          <input type="text" id="inpWordUk" class="input" required autocomplete="off" placeholder="наприклад: проїзна частина" />
+        </div>
+        <div class="form-group">
+          <label for="inpWordNote">Примітка / контекст <span class="muted tiny">(необов'язково)</span></label>
+          <input type="text" id="inpWordNote" class="input" autocomplete="off" placeholder="наприклад: не включає узбіччя" />
+        </div>
+        <div class="modal-actions">
+          <button class="btn ghost" id="btnCancelModal" type="button">Скасувати</button>
+          <button class="btn primary" type="submit">Зберегти</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Image lightbox -->
+  <div id="imgLightbox" class="modal-backdrop hidden">
+    <img id="imgLightboxSrc" class="lightbox-img" alt="Збільшений знак" />
+  </div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
