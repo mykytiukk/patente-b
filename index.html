@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Patente B — Квізи та Словник</title>
   <meta name="description" content="Підготовка до теоретичного іспиту на водійські права в Італії (Patente B) з власним контекстним словником." />
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 <body>
   <header class="topbar">
@@ -224,7 +224,12 @@
         </div>
       </div>
 
-      <div class="fc-controls">
+      <div class="fc-circles-bar">
+        <div class="fc-circles-list" id="fcCirclesList"></div>
+        <button class="btn primary small" id="btnNewCircle" type="button">+ Нове коло</button>
+      </div>
+
+      <div class="fc-controls" id="fcDeckControls">
         <div class="dict-tabs" role="tablist" aria-label="Джерело карток">
           <button class="dict-tab active" data-fc-source="personal" type="button" role="tab" aria-selected="true">
             Персональний <span class="pill" id="fcPersonalCount">0</span>
@@ -238,6 +243,17 @@
         </div>
 
         <select id="fcCategorySelect" class="input fc-cat-select hidden" aria-label="Категорія загального словника"></select>
+      </div>
+
+      <div class="fc-circle-toolbar hidden" id="fcCircleToolbar">
+        <div class="fc-circle-info">
+          <strong id="fcCircleActiveName">Коло A</strong>
+          <span class="muted small" id="fcCircleActiveMeta">20 слів</span>
+        </div>
+        <div class="fc-circle-btns">
+          <button class="btn ghost small" id="btnManageCircle" type="button">⇄ Слова кола</button>
+          <button class="btn danger-outline small" id="btnDisbandCircle" type="button">✕ Розформувати</button>
+        </div>
       </div>
 
       <div id="fcActiveStage">
@@ -268,6 +284,9 @@
           <button class="btn primary fc-reveal-btn" id="btnFcFlip" type="button">
             Показати відповідь <kbd>Space</kbd>
           </button>
+          <button class="btn ghost hidden" id="btnFcReplaceCurrent" type="button" title="Замінити це слово в колі">
+            ⇄ Замінити
+          </button>
         </div>
 
         <div class="fc-actions fc-rate-actions hidden" id="fcRateActions">
@@ -293,8 +312,9 @@
         <h3>Колоду пройдено!</h3>
         <p class="muted" id="fcDoneSubtitle"></p>
         <div class="results-actions">
-          <button class="btn primary" id="btnFcRestart" type="button">Пройти ще раз</button>
+          <button class="btn primary" id="btnFcRestart" type="button">Ще коло</button>
           <button class="btn ghost" id="btnFcRestartShuffle" type="button">Перемішати і почати</button>
+          <button class="btn danger-outline hidden" id="btnFcDoneDisband" type="button">✕ Розформувати</button>
         </div>
       </div>
     </section>
@@ -407,6 +427,71 @@
     </div>
   </div>
 
+  <!-- Modal: Create new circle -->
+  <div id="circleModalBackdrop" class="modal-backdrop hidden">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="circleModalTitle">
+      <div class="modal-header">
+        <h3 id="circleModalTitle">Нове коло</h3>
+        <button class="popover-close" id="btnCloseCircleModal" type="button" aria-label="Закрити">✕</button>
+      </div>
+      <form id="circleCreateForm">
+        <div class="form-group">
+          <label for="inpCircleName">Назва кола</label>
+          <input type="text" id="inpCircleName" class="input" required maxlength="30" autocomplete="off" placeholder="Коло A" />
+        </div>
+        <div class="form-group">
+          <label for="selCircleSource">Джерело слів</label>
+          <select id="selCircleSource" class="input">
+            <option value="all">Усі слова (персональний + загальний)</option>
+            <option value="personal">Тільки персональний словник</option>
+            <option value="general">Тільки загальний словник</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="inpCircleSize">Кількість слів</label>
+          <div class="size-presets">
+            <button type="button" class="cat-chip" data-circle-size="10">10</button>
+            <button type="button" class="cat-chip active" data-circle-size="20">20</button>
+            <button type="button" class="cat-chip" data-circle-size="30">30</button>
+            <input type="number" id="inpCircleSize" class="input size-num-input" min="1" max="500" value="20" required />
+          </div>
+          <p class="muted tiny" id="circleAvailHint" style="margin:6px 0 0;"></p>
+        </div>
+        <div class="modal-actions">
+          <button class="btn ghost" id="btnCancelCircleModal" type="button">Скасувати</button>
+          <button class="btn primary" id="btnSubmitCircle" type="submit">Створити коло</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Manage words in active circle & replace -->
+  <div id="manageCircleBackdrop" class="modal-backdrop hidden">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="manageCircleTitle">
+      <div class="modal-header">
+        <h3 id="manageCircleTitle">Слова кола</h3>
+        <button class="popover-close" id="btnCloseManageCircle" type="button" aria-label="Закрити">✕</button>
+      </div>
+      <div id="manageCircleBody" class="modal-scroll-list"></div>
+      <div class="modal-actions">
+        <button class="btn primary" id="btnDoneManageCircle" type="button">Готово</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Pick replacement word -->
+  <div id="replaceWordBackdrop" class="modal-backdrop hidden">
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="replaceWordTitle">
+      <div class="modal-header">
+        <h3 id="replaceWordTitle">Замінити слово</h3>
+        <button class="popover-close" id="btnCloseReplaceWord" type="button" aria-label="Закрити">✕</button>
+      </div>
+      <p class="muted small" id="replaceWordSubtitle" style="margin:0 0 10px;"></p>
+      <input type="search" id="inpReplaceSearch" class="input" placeholder="Пошук вільного слова або перекладу..." style="margin-bottom:10px;" />
+      <div id="replaceWordList" class="modal-scroll-list"></div>
+    </div>
+  </div>
+
   <!-- Image lightbox -->
   <div id="imgLightbox" class="modal-backdrop hidden">
     <img id="imgLightboxSrc" class="lightbox-img" alt="Збільшений знак" />
@@ -415,6 +500,6 @@
   <!-- Toast notification -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js?v=3" defer></script>
+  <script src="app.js?v=4" defer></script>
 </body>
 </html>

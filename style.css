@@ -987,6 +987,131 @@ a {
   flex-wrap: wrap;
 }
 
+.fc-circles-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+
+.fc-circles-list {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.fc-circle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.86rem;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.fc-circle-pill:hover {
+  border-color: var(--primary);
+}
+
+.fc-circle-pill.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.fc-circle-pill.active .pill {
+  background: var(--primary);
+  color: #fff;
+}
+
+.fc-circle-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  flex-wrap: wrap;
+}
+
+.fc-circle-info {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.fc-circle-btns {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.size-presets {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.size-num-input {
+  width: 90px;
+  padding: 7px 10px;
+  font-size: 0.9rem;
+}
+
+.modal-lg {
+  width: min(540px, 100%);
+}
+
+.modal-scroll-list {
+  max-height: min(56vh, 420px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-right: 4px;
+}
+
+.circle-word-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.circle-word-main {
+  min-width: 0;
+}
+
+.circle-word-it {
+  font-weight: 700;
+  font-size: 0.94rem;
+}
+
+.circle-word-uk {
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
 .fc-controls {
   display: flex;
   align-items: center;

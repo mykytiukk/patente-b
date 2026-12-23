@@ -5,6 +5,7 @@
   const SYNC_CFG_KEY = 'patente_b_sync_cfg_v1';
   const THEME_KEY = 'patente_b_theme';
   const HIGHLIGHT_GENERAL_KEY = 'patente_b_highlight_general';
+  const CIRCLES_KEY = 'patente_b_circles_v1';
   const GIST_FILENAME = 'patente-b-data.json';
 
   // App data loaded from data/questions.json and data/dictionary.json
@@ -44,9 +45,14 @@
   let dictCategory = 'all';
   let highlightGeneral = false;
 
+  // Persistent study circles (loops of non-overlapping words)
+  let circles = []; // [{ id, name, keys: string[] }]
+  let replaceTarget = null; // { circleId, oldKey }
+
   // Flashcards session state
   let fc = {
-    source: 'personal', // 'personal' | 'general' | 'all'
+    source: 'personal', // 'personal' | 'general' | 'all' | 'circle'
+    activeCircleId: null,
     category: 'all',
     direction: 'it-uk', // 'it-uk' | 'uk-it'
     queue: [],          // remaining cards
@@ -86,6 +92,20 @@
 
     try {
       highlightGeneral = localStorage.getItem(HIGHLIGHT_GENERAL_KEY) === '1';
+    } catch (_) {}
+
+    try {
+      const cRaw = localStorage.getItem(CIRCLES_KEY);
+      if (cRaw) {
+        const parsed = JSON.parse(cRaw);
+        if (Array.isArray(parsed)) circles = parsed.filter((c) => c && c.id && Array.isArray(c.keys));
+      }
+    } catch (_) {}
+  }
+
+  function saveCircles() {
+    try {
+      localStorage.setItem(CIRCLES_KEY, JSON.stringify(circles));
     } catch (_) {}
   }
 
@@ -978,6 +998,280 @@
     list.appendChild(frag);
   }
 
+  // ---------- Circles (non-overlapping word loops) ----------
+  function resolveCardByKey(key) {
+    const p = state.dictionary[key];
+    if (p) {
+      return {
+        key,
+        term: p.term,
+        translation: p.translation,
+        note: p.note || '',
+        badge: 'Персональний'
+      };
+    }
+    const g = generalMap.get(key);
+    if (g) {
+      return {
+        key,
+        term: g.term,
+        translation: g.translation,
+        note: g.note || '',
+        badge: generalCatMap.get(g.cat) || 'Загальний'
+      };
+    }
+    return null;
+  }
+
+  function getUsedCircleKeys(excludeCircleId = null) {
+    const used = new Set();
+    for (const c of circles) {
+      if (c.id === excludeCircleId) continue;
+      for (const k of c.keys) used.add(k);
+    }
+    return used;
+  }
+
+  function getAvailablePool(source = 'all', excludeCircleId = null) {
+    const used = getUsedCircleKeys(excludeCircleId);
+    const seen = new Set();
+    const pool = [];
+
+    if (source === 'personal' || source === 'all') {
+      for (const key of Object.keys(state.dictionary)) {
+        if (used.has(key) || seen.has(key)) continue;
+        seen.add(key);
+        const card = resolveCardByKey(key);
+        if (card) pool.push(card);
+      }
+    }
+    if (source === 'general' || source === 'all') {
+      for (const entry of generalTerms) {
+        const key = normalizeKey(entry.term);
+        if (used.has(key) || seen.has(key)) continue;
+        seen.add(key);
+        const card = resolveCardByKey(key);
+        if (card) pool.push(card);
+      }
+    }
+    return pool;
+  }
+
+  function getNextCircleName() {
+    const existing = new Set(circles.map((c) => c.name.toLowerCase()));
+    const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    for (const ch of letters) {
+      const candidate = `Коло ${ch}`;
+      if (!existing.has(candidate.toLowerCase())) return candidate;
+    }
+    let idx = circles.length + 1;
+    while (existing.has(`коло ${idx}`)) idx++;
+    return `Коло ${idx}`;
+  }
+
+  function getActiveCircle() {
+    return circles.find((c) => c.id === fc.activeCircleId) || null;
+  }
+
+  function renderCirclesBar() {
+    const list = $('fcCirclesList');
+    const frag = document.createDocumentFragment();
+    for (const c of circles) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isActive = fc.source === 'circle' && fc.activeCircleId === c.id;
+      btn.className = `fc-circle-pill${isActive ? ' active' : ''}`;
+      btn.dataset.circleId = c.id;
+      btn.innerHTML = `${escapeHtml(c.name)} <span class="pill">${c.keys.length}</span>`;
+      frag.appendChild(btn);
+    }
+    list.innerHTML = '';
+    list.appendChild(frag);
+  }
+
+  function updateCircleAvailHint() {
+    const src = $('selCircleSource').value;
+    const pool = getAvailablePool(src);
+    $('circleAvailHint').textContent = `Вільних слів (не входять в інші кола): ${pool.length}`;
+    $('btnSubmitCircle').disabled = pool.length === 0;
+  }
+
+  function openNewCircleModal() {
+    $('inpCircleName').value = getNextCircleName();
+    $('selCircleSource').value = 'all';
+    $('inpCircleSize').value = '20';
+    document.querySelectorAll('[data-circle-size]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.circleSize === '20');
+    });
+    updateCircleAvailHint();
+    $('circleModalBackdrop').classList.remove('hidden');
+    setTimeout(() => $('inpCircleName').focus(), 30);
+  }
+
+  function closeNewCircleModal() {
+    $('circleModalBackdrop').classList.add('hidden');
+  }
+
+  function createCircleFromForm(e) {
+    e.preventDefault();
+    const name = $('inpCircleName').value.trim() || getNextCircleName();
+    const src = $('selCircleSource').value;
+    const requested = Math.max(1, parseInt($('inpCircleSize').value, 10) || 20);
+    const pool = shuffle(getAvailablePool(src));
+    if (!pool.length) {
+      showToast('Немає вільних слів для нового кола');
+      return;
+    }
+    const picked = pool.slice(0, requested).map((c) => c.key);
+    const newCircle = {
+      id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      keys: picked
+    };
+    circles.push(newCircle);
+    saveCircles();
+    closeNewCircleModal();
+
+    fc.source = 'circle';
+    fc.activeCircleId = newCircle.id;
+    startFlashcardDeck(true);
+    showToast(`Створено «${newCircle.name}» (${picked.length} слів)`);
+  }
+
+  function disbandActiveCircle() {
+    const c = getActiveCircle();
+    if (!c) return;
+    if (!confirm(`Розформувати «${c.name}»? Слова повернуться у загальний доступ і НЕ видаляться зі словника.`)) return;
+    circles = circles.filter((x) => x.id !== c.id);
+    saveCircles();
+
+    if (circles.length) {
+      fc.source = 'circle';
+      fc.activeCircleId = circles[0].id;
+    } else {
+      fc.source = Object.keys(state.dictionary).length ? 'personal' : 'general';
+      fc.activeCircleId = null;
+    }
+    startFlashcardDeck(true);
+    showToast(`Розформовано «${c.name}»`);
+  }
+
+  function openManageCircleModal() {
+    const c = getActiveCircle();
+    if (!c) return;
+    $('manageCircleTitle').textContent = `${c.name} — ${c.keys.length} слів`;
+    const body = $('manageCircleBody');
+    const frag = document.createDocumentFragment();
+    for (const key of c.keys) {
+      const card = resolveCardByKey(key);
+      if (!card) continue;
+      const row = document.createElement('div');
+      row.className = 'circle-word-row';
+      row.innerHTML = `
+        <div class="circle-word-main">
+          <div class="circle-word-it" lang="it">${escapeHtml(card.term)}</div>
+          <div class="circle-word-uk">${escapeHtml(card.translation)}</div>
+        </div>
+        <button class="btn ghost small" data-replace-key="${escapeHtml(key)}" type="button">⇄ Замінити</button>
+      `;
+      frag.appendChild(row);
+    }
+    body.innerHTML = '';
+    body.appendChild(frag);
+    $('manageCircleBackdrop').classList.remove('hidden');
+  }
+
+  function closeManageCircleModal() {
+    $('manageCircleBackdrop').classList.add('hidden');
+  }
+
+  function openReplaceWordModal(circleId, oldKey) {
+    const c = circles.find((x) => x.id === circleId);
+    if (!c) return;
+    const oldCard = resolveCardByKey(oldKey);
+    replaceTarget = { circleId, oldKey };
+    $('replaceWordSubtitle').textContent = oldCard
+      ? `Замість «${oldCard.term}» (${oldCard.translation}). Показані лише вільні слова, яких немає в жодному колі:`
+      : 'Обери нове вільне слово:';
+    $('inpReplaceSearch').value = '';
+    renderReplaceWordList();
+    $('replaceWordBackdrop').classList.remove('hidden');
+    setTimeout(() => $('inpReplaceSearch').focus(), 30);
+  }
+
+  function closeReplaceWordModal() {
+    $('replaceWordBackdrop').classList.add('hidden');
+    replaceTarget = null;
+  }
+
+  function renderReplaceWordList() {
+    if (!replaceTarget) return;
+    const q = $('inpReplaceSearch').value.trim().toLowerCase();
+    const list = $('replaceWordList');
+    const pool = getAvailablePool('all') // excludes ALL active circles (incl. current one!)
+      .filter((item) => {
+        if (!q) return true;
+        return item.term.toLowerCase().includes(q) || item.translation.toLowerCase().includes(q);
+      })
+      .sort((a, b) => a.term.localeCompare(b.term, 'it'));
+
+    if (!pool.length) {
+      list.innerHTML = '<p class="muted small" style="text-align:center;padding:18px 0;">Вільних слів не знайдено.</p>';
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const item of pool) {
+      const row = document.createElement('div');
+      row.className = 'circle-word-row';
+      row.innerHTML = `
+        <div class="circle-word-main">
+          <div class="circle-word-it" lang="it">${escapeHtml(item.term)}</div>
+          <div class="circle-word-uk">${escapeHtml(item.translation)}</div>
+        </div>
+        <button class="btn primary small" data-pick-key="${escapeHtml(item.key)}" type="button">Обрати</button>
+      `;
+      frag.appendChild(row);
+    }
+    list.innerHTML = '';
+    list.appendChild(frag);
+  }
+
+  function applyWordReplacement(newKey) {
+    if (!replaceTarget) return;
+    const { circleId, oldKey } = replaceTarget;
+    const c = circles.find((x) => x.id === circleId);
+    if (!c) return;
+    const used = getUsedCircleKeys();
+    if (used.has(newKey)) {
+      showToast('Це слово вже є в одному з кіл');
+      return;
+    }
+    const idx = c.keys.indexOf(oldKey);
+    if (idx === -1) return;
+    const newCard = resolveCardByKey(newKey);
+    if (!newCard) return;
+
+    c.keys[idx] = newKey;
+    saveCircles();
+
+    // Update live queue in place if currently viewing this circle
+    if (fc.source === 'circle' && fc.activeCircleId === circleId) {
+      const qIdx = fc.queue.findIndex((item) => item.key === oldKey);
+      if (qIdx !== -1) {
+        fc.queue[qIdx] = newCard;
+        if (qIdx === 0) fc.flipped = false;
+      }
+    }
+
+    closeReplaceWordModal();
+    if (!$('manageCircleBackdrop').classList.contains('hidden')) {
+      openManageCircleModal();
+    }
+    renderFlashcards();
+    showToast(`Замінено на «${newCard.term}»`);
+  }
+
   // ---------- Flashcards View ----------
   function getAllUniqueCardsCount() {
     const keys = new Set(Object.keys(state.dictionary));
@@ -986,6 +1280,11 @@
   }
 
   function buildFlashcardDeck() {
+    if (fc.source === 'circle') {
+      const c = getActiveCircle();
+      if (!c) return [];
+      return c.keys.map((k) => resolveCardByKey(k)).filter(Boolean);
+    }
     const cards = [];
     if (fc.source === 'personal' || fc.source === 'all') {
       for (const [key, entry] of Object.entries(state.dictionary)) {
@@ -1050,18 +1349,37 @@
   function openFlashcardsView() {
     updateBadges();
     populateFcCategories();
-    if (fc.source === 'personal' && !Object.keys(state.dictionary).length && generalTerms.length) {
+    if (fc.source === 'circle' && !getActiveCircle()) {
+      fc.source = circles.length ? 'circle' : (Object.keys(state.dictionary).length ? 'personal' : 'general');
+      fc.activeCircleId = circles.length ? circles[0].id : null;
+    } else if (fc.source !== 'circle' && circles.length && !fc.activeCircleId) {
+      fc.source = 'circle';
+      fc.activeCircleId = circles[0].id;
+    } else if (fc.source === 'personal' && !Object.keys(state.dictionary).length && generalTerms.length) {
       fc.source = 'general';
     }
     startFlashcardDeck(true);
   }
 
   function renderFlashcards() {
+    renderCirclesBar();
+    const isCircle = fc.source === 'circle';
+    const activeCircle = isCircle ? getActiveCircle() : null;
+
     document.querySelectorAll('[data-fc-source]').forEach((btn) => {
-      const active = btn.dataset.fcSource === fc.source;
+      const active = !isCircle && btn.dataset.fcSource === fc.source;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-selected', String(active));
     });
+
+    $('fcDeckControls').classList.toggle('hidden', isCircle);
+    $('fcCircleToolbar').classList.toggle('hidden', !activeCircle);
+    if (activeCircle) {
+      $('fcCircleActiveName').textContent = activeCircle.name;
+      $('fcCircleActiveMeta').textContent = `${activeCircle.keys.length} слів`;
+    }
+    $('btnFcReplaceCurrent').classList.toggle('hidden', !activeCircle);
+    $('btnFcDoneDisband').classList.toggle('hidden', !activeCircle);
 
     $('fcCategorySelect').classList.toggle('hidden', fc.source !== 'general' || !generalCategories.length);
     $('btnFcDirection').textContent = fc.direction === 'it-uk' ? 'IT → UK' : 'UK → IT';
@@ -1451,9 +1769,64 @@
     document.querySelectorAll('[data-fc-source]').forEach((btn) => {
       btn.addEventListener('click', () => {
         fc.source = btn.dataset.fcSource;
+        fc.activeCircleId = null;
         startFlashcardDeck(true);
       });
     });
+    $('fcCirclesList').addEventListener('click', (e) => {
+      const pill = e.target.closest('[data-circle-id]');
+      if (!pill) return;
+      fc.source = 'circle';
+      fc.activeCircleId = pill.dataset.circleId;
+      startFlashcardDeck(true);
+    });
+    $('btnNewCircle').addEventListener('click', openNewCircleModal);
+    $('btnCloseCircleModal').addEventListener('click', closeNewCircleModal);
+    $('btnCancelCircleModal').addEventListener('click', closeNewCircleModal);
+    $('circleModalBackdrop').addEventListener('click', (e) => {
+      if (e.target === $('circleModalBackdrop')) closeNewCircleModal();
+    });
+    $('selCircleSource').addEventListener('change', updateCircleAvailHint);
+    document.querySelectorAll('[data-circle-size]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        $('inpCircleSize').value = btn.dataset.circleSize;
+        document.querySelectorAll('[data-circle-size]').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+    $('inpCircleSize').addEventListener('input', () => {
+      const val = $('inpCircleSize').value;
+      document.querySelectorAll('[data-circle-size]').forEach((b) => b.classList.toggle('active', b.dataset.circleSize === val));
+    });
+    $('circleCreateForm').addEventListener('submit', createCircleFromForm);
+
+    $('btnManageCircle').addEventListener('click', openManageCircleModal);
+    $('btnCloseManageCircle').addEventListener('click', closeManageCircleModal);
+    $('btnDoneManageCircle').addEventListener('click', closeManageCircleModal);
+    $('manageCircleBackdrop').addEventListener('click', (e) => {
+      if (e.target === $('manageCircleBackdrop')) closeManageCircleModal();
+    });
+    $('manageCircleBody').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-replace-key]');
+      if (btn && fc.activeCircleId) openReplaceWordModal(fc.activeCircleId, btn.dataset.replaceKey);
+    });
+
+    $('btnFcReplaceCurrent').addEventListener('click', () => {
+      if (fc.source === 'circle' && fc.activeCircleId && fc.queue.length) {
+        openReplaceWordModal(fc.activeCircleId, fc.queue[0].key);
+      }
+    });
+    $('btnCloseReplaceWord').addEventListener('click', closeReplaceWordModal);
+    $('replaceWordBackdrop').addEventListener('click', (e) => {
+      if (e.target === $('replaceWordBackdrop')) closeReplaceWordModal();
+    });
+    $('inpReplaceSearch').addEventListener('input', renderReplaceWordList);
+    $('replaceWordList').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-pick-key]');
+      if (btn) applyWordReplacement(btn.dataset.pickKey);
+    });
+
+    $('btnDisbandCircle').addEventListener('click', disbandActiveCircle);
+    $('btnFcDoneDisband').addEventListener('click', disbandActiveCircle);
     $('fcCategorySelect').addEventListener('change', (e) => {
       fc.category = e.target.value;
       startFlashcardDeck(true);
@@ -1508,11 +1881,21 @@
       }
       if (e.key === 'Escape') {
         closePopover();
+        closeNewCircleModal();
+        closeManageCircleModal();
+        closeReplaceWordModal();
         $('imgLightbox').classList.add('hidden');
         return;
       }
 
       if (!$('viewFlashcards').classList.contains('hidden')) {
+        if (
+          !$('circleModalBackdrop').classList.contains('hidden') ||
+          !$('manageCircleBackdrop').classList.contains('hidden') ||
+          !$('replaceWordBackdrop').classList.contains('hidden')
+        ) {
+          return;
+        }
         if (e.key === ' ' || e.key === 'Enter') {
           e.preventDefault();
           flipFlashcard();
