@@ -44,6 +44,18 @@
   let dictCategory = 'all';
   let highlightGeneral = false;
 
+  // Flashcards session state
+  let fc = {
+    source: 'personal', // 'personal' | 'general' | 'all'
+    category: 'all',
+    direction: 'it-uk', // 'it-uk' | 'uk-it'
+    queue: [],          // remaining cards
+    total: 0,
+    learned: 0,
+    retries: 0,
+    flipped: false
+  };
+
   // DOM helpers
   const $ = (id) => document.getElementById(id);
 
@@ -200,7 +212,7 @@
   function showView(viewName) {
     closePopover();
     hideSelectionBtn();
-    ['viewLoading', 'viewHome', 'viewQuiz', 'viewResults', 'viewDictionary', 'viewSettings'].forEach((id) => {
+    ['viewLoading', 'viewHome', 'viewQuiz', 'viewResults', 'viewDictionary', 'viewFlashcards', 'viewSettings'].forEach((id) => {
       $(id).classList.add('hidden');
     });
 
@@ -222,6 +234,9 @@
     } else if (viewName === 'dictionary') {
       $('viewDictionary').classList.remove('hidden');
       renderDictionaryList();
+    } else if (viewName === 'flashcards') {
+      $('viewFlashcards').classList.remove('hidden');
+      openFlashcardsView();
     } else if (viewName === 'settings') {
       $('viewSettings').classList.remove('hidden');
       renderSettings();
@@ -236,6 +251,9 @@
     $('homeMistakesCount').textContent = `${state.mistakes.length} помилок`;
     if ($('tabPersonalCount')) $('tabPersonalCount').textContent = dictCount;
     if ($('tabGeneralCount')) $('tabGeneralCount').textContent = genCount;
+    if ($('fcPersonalCount')) $('fcPersonalCount').textContent = dictCount;
+    if ($('fcGeneralCount')) $('fcGeneralCount').textContent = genCount;
+    if ($('fcAllCount')) $('fcAllCount').textContent = getAllUniqueCardsCount();
   }
 
   // ---------- Home View ----------
@@ -960,6 +978,174 @@
     list.appendChild(frag);
   }
 
+  // ---------- Flashcards View ----------
+  function getAllUniqueCardsCount() {
+    const keys = new Set(Object.keys(state.dictionary));
+    for (const k of generalMap.keys()) keys.add(k);
+    return keys.size;
+  }
+
+  function buildFlashcardDeck() {
+    const cards = [];
+    if (fc.source === 'personal' || fc.source === 'all') {
+      for (const [key, entry] of Object.entries(state.dictionary)) {
+        cards.push({
+          key,
+          term: entry.term,
+          translation: entry.translation,
+          note: entry.note || '',
+          badge: 'Персональний',
+          langFront: 'it'
+        });
+      }
+    }
+    if (fc.source === 'general' || fc.source === 'all') {
+      const seen = new Set(cards.map((c) => c.key));
+      for (const entry of generalTerms) {
+        if (fc.source === 'general' && fc.category !== 'all' && entry.cat !== fc.category) continue;
+        const key = normalizeKey(entry.term);
+        if (fc.source === 'all' && seen.has(key)) continue;
+        seen.add(key);
+        cards.push({
+          key,
+          term: entry.term,
+          translation: entry.translation,
+          note: entry.note || '',
+          badge: generalCatMap.get(entry.cat) || 'Загальний',
+          langFront: 'it'
+        });
+      }
+    }
+    return cards;
+  }
+
+  function populateFcCategories() {
+    const sel = $('fcCategorySelect');
+    sel.innerHTML = '';
+    const optAll = document.createElement('option');
+    optAll.value = 'all';
+    optAll.textContent = `Усі категорії (${generalTerms.length})`;
+    sel.appendChild(optAll);
+
+    for (const cat of generalCategories) {
+      const count = generalTerms.filter((t) => t.cat === cat.id).length;
+      const opt = document.createElement('option');
+      opt.value = cat.id;
+      opt.textContent = `${cat.title} (${count})`;
+      sel.appendChild(opt);
+    }
+    sel.value = fc.category;
+  }
+
+  function startFlashcardDeck(shouldShuffle = true) {
+    const deck = buildFlashcardDeck();
+    fc.queue = shouldShuffle ? shuffle(deck) : deck;
+    fc.total = fc.queue.length;
+    fc.learned = 0;
+    fc.retries = 0;
+    fc.flipped = false;
+    renderFlashcards();
+  }
+
+  function openFlashcardsView() {
+    updateBadges();
+    populateFcCategories();
+    if (fc.source === 'personal' && !Object.keys(state.dictionary).length && generalTerms.length) {
+      fc.source = 'general';
+    }
+    startFlashcardDeck(true);
+  }
+
+  function renderFlashcards() {
+    document.querySelectorAll('[data-fc-source]').forEach((btn) => {
+      const active = btn.dataset.fcSource === fc.source;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+
+    $('fcCategorySelect').classList.toggle('hidden', fc.source !== 'general' || !generalCategories.length);
+    $('btnFcDirection').textContent = fc.direction === 'it-uk' ? 'IT → UK' : 'UK → IT';
+
+    const stage = $('fcActiveStage');
+    const emptyEl = $('fcEmptyState');
+    const doneEl = $('fcDoneState');
+
+    stage.classList.add('hidden');
+    emptyEl.classList.add('hidden');
+    doneEl.classList.add('hidden');
+
+    if (fc.total === 0) {
+      $('fcEmptyText').textContent = fc.source === 'personal'
+        ? 'У персональному словнику поки немає слів. Виділи незнайоме слово у питанні або обери «Загальний».'
+        : 'У цій колоді поки немає слів.';
+      $('btnFcSwitchGeneral').classList.toggle('hidden', fc.source === 'general' || !generalTerms.length);
+      emptyEl.classList.remove('hidden');
+      return;
+    }
+
+    if (fc.queue.length === 0) {
+      $('fcDoneSubtitle').textContent = fc.retries > 0
+        ? `Вивчено карток: ${fc.total} · Повторень: ${fc.retries}`
+        : `Усі ${fc.total} карток пройдено без жодного повторення!`;
+      doneEl.classList.remove('hidden');
+      return;
+    }
+
+    stage.classList.remove('hidden');
+    const card = fc.queue[0];
+    const pct = Math.round((fc.learned / fc.total) * 100);
+    $('fcLearnedText').textContent = `Вивчено: ${fc.learned} / ${fc.total}`;
+    $('fcQueueText').textContent = `У черзі: ${fc.queue.length}`;
+    $('fcProgressFill').style.width = `${pct}%`;
+
+    const isItToUk = fc.direction === 'it-uk';
+    const frontText = isItToUk ? card.term : card.translation;
+    const backText = isItToUk ? card.translation : card.term;
+    const frontEl = $('fcFrontWord');
+    const backEl = $('fcBackWord');
+
+    frontEl.textContent = frontText;
+    frontEl.setAttribute('lang', isItToUk ? 'it' : 'uk');
+    backEl.textContent = backText;
+    backEl.setAttribute('lang', isItToUk ? 'uk' : 'it');
+
+    $('fcFrontBadge').textContent = card.badge;
+    $('fcBackBadge').textContent = card.badge;
+
+    const noteEl = $('fcBackNote');
+    if (card.note) {
+      noteEl.textContent = card.note;
+      noteEl.classList.remove('hidden');
+    } else {
+      noteEl.classList.add('hidden');
+    }
+
+    $('fcCard').classList.toggle('flipped', fc.flipped);
+    $('fcFlipActions').classList.toggle('hidden', fc.flipped);
+    $('fcRateActions').classList.toggle('hidden', !fc.flipped);
+  }
+
+  function flipFlashcard() {
+    if (!fc.queue.length) return;
+    fc.flipped = !fc.flipped;
+    $('fcCard').classList.toggle('flipped', fc.flipped);
+    $('fcFlipActions').classList.toggle('hidden', fc.flipped);
+    $('fcRateActions').classList.toggle('hidden', !fc.flipped);
+  }
+
+  function rateFlashcard(known) {
+    if (!fc.queue.length || !fc.flipped) return;
+    const current = fc.queue.shift();
+    if (known) {
+      fc.learned++;
+    } else {
+      fc.retries++;
+      fc.queue.push(current);
+    }
+    fc.flipped = false;
+    renderFlashcards();
+  }
+
   // ---------- GitHub Gist Sync ----------
   function setSyncStatus(status, message = '') {
     const dot = $('syncDot');
@@ -1261,6 +1447,35 @@
       if (delBtn) return deleteTerm(delBtn.dataset.del);
     });
 
+    // Flashcards
+    document.querySelectorAll('[data-fc-source]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        fc.source = btn.dataset.fcSource;
+        startFlashcardDeck(true);
+      });
+    });
+    $('fcCategorySelect').addEventListener('change', (e) => {
+      fc.category = e.target.value;
+      startFlashcardDeck(true);
+    });
+    $('btnFcDirection').addEventListener('click', () => {
+      fc.direction = fc.direction === 'it-uk' ? 'uk-it' : 'it-uk';
+      fc.flipped = false;
+      renderFlashcards();
+    });
+    $('btnFcShuffle').addEventListener('click', () => startFlashcardDeck(true));
+    $('fcCard').addEventListener('click', flipFlashcard);
+    $('btnFcFlip').addEventListener('click', flipFlashcard);
+    $('btnFcAgain').addEventListener('click', () => rateFlashcard(false));
+    $('btnFcKnow').addEventListener('click', () => rateFlashcard(true));
+    $('btnFcRestart').addEventListener('click', () => startFlashcardDeck(false));
+    $('btnFcRestartShuffle').addEventListener('click', () => startFlashcardDeck(true));
+    $('btnFcSwitchGeneral').addEventListener('click', () => {
+      fc.source = 'general';
+      startFlashcardDeck(true);
+    });
+    $('btnFcGoDict').addEventListener('click', () => showView('dictionary'));
+
     // Settings
     $('btnSaveSync').addEventListener('click', () => {
       syncCfg.token = $('inpGistToken').value.trim();
@@ -1284,9 +1499,9 @@
       showToast('Прогрес скинуто');
     });
 
-    // Keyboard shortcuts during quiz
+    // Keyboard shortcuts during quiz & flashcards
     document.addEventListener('keydown', (e) => {
-      if (e.target.matches('input, textarea')) return;
+      if (e.target.matches('input, textarea, select')) return;
       if (!$('wordModalBackdrop').classList.contains('hidden')) {
         if (e.key === 'Escape') closeWordModal();
         return;
@@ -1296,6 +1511,19 @@
         $('imgLightbox').classList.add('hidden');
         return;
       }
+
+      if (!$('viewFlashcards').classList.contains('hidden')) {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          flipFlashcard();
+        } else if (fc.flipped && (e.key === '1' || e.key === 'ArrowLeft')) {
+          rateFlashcard(false);
+        } else if (fc.flipped && (e.key === '2' || e.key === 'ArrowRight')) {
+          rateFlashcard(true);
+        }
+        return;
+      }
+
       if ($('viewQuiz').classList.contains('hidden') || !session) return;
 
       const k = e.key.toLowerCase();

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Patente B — Квізи та Словник</title>
   <meta name="description" content="Підготовка до теоретичного іспиту на водійські права в Італії (Patente B) з власним контекстним словником." />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=3" />
 </head>
 <body>
   <header class="topbar">
@@ -20,6 +20,7 @@
         <button class="nav-btn" data-view="dictionary" type="button">
           Словник <span class="pill" id="navDictCount">0</span>
         </button>
+        <button class="nav-btn" data-view="flashcards" type="button">Картки</button>
         <button class="nav-btn" data-view="settings" type="button" title="Синхронізація та налаштування">
           <span class="sync-dot" id="syncDot" title="Статус синхронізації"></span>
           Налаштування
@@ -210,6 +211,94 @@
       <div id="dictList" class="dict-list"></div>
     </section>
 
+    <!-- FLASHCARDS VIEW -->
+    <section id="viewFlashcards" class="view hidden">
+      <div class="section-header">
+        <div>
+          <h2>Картки</h2>
+          <p class="muted small">Клікни на картку або натисни <code>Space</code>, щоб побачити переклад.</p>
+        </div>
+        <div class="fc-top-actions">
+          <button class="btn ghost small" id="btnFcDirection" type="button" title="Змінити напрямок">IT → UK</button>
+          <button class="btn ghost small" id="btnFcShuffle" type="button" title="Перемішати колоду">↻ Перемішати</button>
+        </div>
+      </div>
+
+      <div class="fc-controls">
+        <div class="dict-tabs" role="tablist" aria-label="Джерело карток">
+          <button class="dict-tab active" data-fc-source="personal" type="button" role="tab" aria-selected="true">
+            Персональний <span class="pill" id="fcPersonalCount">0</span>
+          </button>
+          <button class="dict-tab" data-fc-source="general" type="button" role="tab" aria-selected="false">
+            Загальний <span class="pill" id="fcGeneralCount">0</span>
+          </button>
+          <button class="dict-tab" data-fc-source="all" type="button" role="tab" aria-selected="false">
+            Усі <span class="pill" id="fcAllCount">0</span>
+          </button>
+        </div>
+
+        <select id="fcCategorySelect" class="input fc-cat-select hidden" aria-label="Категорія загального словника"></select>
+      </div>
+
+      <div id="fcActiveStage">
+        <div class="fc-status-row">
+          <span id="fcLearnedText">Вивчено: 0 / 0</span>
+          <span class="muted" id="fcQueueText">У черзі: 0</span>
+        </div>
+        <div class="progress-bar">
+          <div class="progress-fill" id="fcProgressFill"></div>
+        </div>
+
+        <div class="fc-scene">
+          <div class="fc-card" id="fcCard" role="button" tabindex="0" aria-label="Перевернути картку">
+            <div class="fc-face fc-front">
+              <span class="fc-badge" id="fcFrontBadge"></span>
+              <div class="fc-word" id="fcFrontWord"></div>
+              <span class="fc-hint">Натисни, щоб перевернути</span>
+            </div>
+            <div class="fc-face fc-back">
+              <span class="fc-badge" id="fcBackBadge"></span>
+              <div class="fc-word" id="fcBackWord"></div>
+              <div class="fc-note hidden" id="fcBackNote"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="fc-actions" id="fcFlipActions">
+          <button class="btn primary fc-reveal-btn" id="btnFcFlip" type="button">
+            Показати відповідь <kbd>Space</kbd>
+          </button>
+        </div>
+
+        <div class="fc-actions fc-rate-actions hidden" id="fcRateActions">
+          <button class="btn fc-btn-again" id="btnFcAgain" type="button">
+            ← Повторити <kbd>1</kbd>
+          </button>
+          <button class="btn fc-btn-know" id="btnFcKnow" type="button">
+            Знаю → <kbd>2</kbd>
+          </button>
+        </div>
+      </div>
+
+      <div id="fcEmptyState" class="card center-box hidden">
+        <p class="muted" id="fcEmptyText">У цій колоді поки немає слів.</p>
+        <div class="results-actions">
+          <button class="btn primary small" id="btnFcSwitchGeneral" type="button">Відкрити загальний словник</button>
+          <button class="btn ghost small" id="btnFcGoDict" type="button">Перейти до словника</button>
+        </div>
+      </div>
+
+      <div id="fcDoneState" class="card center-box hidden">
+        <div class="results-badge pass">ГОТОВО</div>
+        <h3>Колоду пройдено!</h3>
+        <p class="muted" id="fcDoneSubtitle"></p>
+        <div class="results-actions">
+          <button class="btn primary" id="btnFcRestart" type="button">Пройти ще раз</button>
+          <button class="btn ghost" id="btnFcRestartShuffle" type="button">Перемішати і почати</button>
+        </div>
+      </div>
+    </section>
+
     <!-- SETTINGS / SYNC VIEW -->
     <section id="viewSettings" class="view hidden">
       <h2>Синхронізація та налаштування</h2>
@@ -326,6 +415,6 @@
   <!-- Toast notification -->
   <div id="toast" class="toast hidden"></div>
 
-  <script src="app.js" defer></script>
+  <script src="app.js?v=3" defer></script>
 </body>
 </html>
